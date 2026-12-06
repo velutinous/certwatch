@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>certwatch — read a TLS certificate in your browser</title>
+<meta name="description" content="Paste a PEM certificate and certwatch decodes it from the raw DER bytes — subject, issuer, SANs, validity and days-to-expiry — using the exact same parser the CLI runs." />
+<meta property="og:title" content="certwatch — TLS certificate & domain expiry monitor" />
+<meta property="og:description" content="A from-scratch X.509 parser, zero dependencies. Paste a certificate and read it here." />
+<meta property="og:image" content="https://velutinous.github.io/certwatch/social.png" />
+<meta name="twitter:card" content="summary_large_image" />
+<style>
+  :root {
+    --bg:#0e0e13; --panel:#17171f; --panel2:#1e1e28; --line:#2a2a37;
+    --ink:#ececf1; --mut:#9a9ab0; --purple:#7F5AF0; --green:#2CB67D;
+    --amber:#f0a73a; --red:#e5484d; --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink);
+    font:15px/1.55 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
+  header { padding:40px 24px 8px; max-width:980px; margin:0 auto; }
+  h1 { margin:0 0 6px; font-size:28px; letter-spacing:-.02em; }
+  h1 .w { color:var(--purple); } h1 .c { color:var(--green); }
+  .tag { color:var(--mut); margin:0 0 4px; }
+  main { max-width:980px; margin:0 auto; padding:16px 24px 64px; }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:20px; }
+  @media (max-width:760px){ .grid{ grid-template-columns:1fr; } }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:16px; }
+  label { display:block; color:var(--mut); font-size:12px; text-transform:uppercase; letter-spacing:.08em; margin-bottom:8px; }
+  textarea { width:100%; min-height:300px; resize:vertical; background:var(--bg); color:var(--ink);
+    border:1px solid var(--line); border-radius:8px; padding:12px; font:12px/1.5 var(--mono); }
+  .row { display:flex; gap:8px; align-items:center; margin-top:10px; flex-wrap:wrap; }
+  button { background:var(--purple); color:#fff; border:0; border-radius:8px; padding:9px 14px; font-size:14px; cursor:pointer; }
+  button.ghost { background:transparent; color:var(--mut); border:1px solid var(--line); }
+  button:hover { filter:brightness(1.08); }
+  .badge { display:inline-block; padding:3px 10px; border-radius:999px; font-size:12px; font-weight:600; letter-spacing:.03em; }
+  .ok{ background:rgba(44,182,125,.16); color:var(--green); }
+  .warning{ background:rgba(240,167,58,.16); color:var(--amber); }
+  .critical,.expired{ background:rgba(229,72,77,.16); color:var(--red); }
+  .field { display:flex; justify-content:space-between; gap:12px; padding:9px 0; border-bottom:1px solid var(--line); }
+  .field:last-child{ border-bottom:0; }
+  .field .k { color:var(--mut); } .field .v { font-family:var(--mono); font-size:13px; text-align:right; word-break:break-all; }
+  .san { display:flex; flex-wrap:wrap; gap:6px; justify-content:flex-end; }
+  .san span { background:var(--panel2); border:1px solid var(--line); border-radius:6px; padding:2px 7px; font:12px/1.4 var(--mono); }
+  .big { font-size:34px; font-weight:700; letter-spacing:-.02em; }
+  .big.ok{ color:var(--green); } .big.warning{ color:var(--amber); } .big.critical,.big.expired{ color:var(--red); }
+  .err { color:var(--red); font-family:var(--mono); font-size:13px; }
+  .note { color:var(--mut); font-size:13px; margin-top:14px; }
+  a { color:var(--purple); }
+  code { font-family:var(--mono); background:var(--panel2); padding:1px 5px; border-radius:4px; font-size:12.5px; }
+  .empty { color:var(--mut); padding:24px 0; text-align:center; }
+</style>
+</head>
+<body>
+<header>
+  <p class="tag">zero dependencies · a from-scratch X.509 parser</p>
+  <h1><span class="w">cert</span><span class="c">watch</span></h1>
+  <p class="tag">Paste a TLS certificate. It is decoded here, in your browser, straight from the DER bytes — the same parser the command line runs. Nothing leaves this page.</p>
+</header>
+<main>
+  <div class="grid">
+    <section class="card">
+      <label for="pem">PEM certificate</label>
+      <textarea id="pem" spellcheck="false" placeholder="-----BEGIN CERTIFICATE-----&#10;...&#10;-----END CERTIFICATE-----"></textarea>
+      <div class="row">
+        <button id="read">Read certificate</button>
+        <button id="sample" class="ghost">Load a sample</button>
+      </div>
+      <p class="note">Grab one from a live site: <code>openssl s_client -connect example.com:443 &lt;/dev/null | openssl x509</code>, then paste the <code>-----BEGIN CERTIFICATE-----</code> block.</p>
+    </section>
+    <section class="card" id="out">
+      <label>Result</label>
+      <div class="empty" id="placeholder">Paste a certificate and press <b>Read</b>.</div>
+      <div id="result" hidden></div>
+    </section>
+  </div>
+  <p class="note">certwatch also fetches the live certificate (<code>certwatch example.com</code>) and the domain's RDAP registration (<code>--domains</code>) and exits non-zero when anything is close to expiry — drop it in cron or CI. Those need a network, so they run from the CLI and the GitHub Action; this page shows the parser itself. <a href="https://github.com/velutinous/certwatch">Source on GitHub</a>.</p>
+</main>
+
+<script type="module">
+import { parseCertificate } from "../lib/x509.js";
+import { daysRemaining, classify } from "../lib/status.js";
+
+const SAMPLE = `-----BEGIN CERTIFICATE-----
+MIIDpTCCAo2gAwIBAgIEEjRWeDANBgkqhkiG9w0BAQsFADBGMQswCQYDVQQGEwJH
+QjEZMBcGA1UECgwQUHJpdmF0ZXBhcnR5IEx0ZDEcMBoGA1UEAwwTd3d3LnByaXZh
+dGVwYXJ0eS5jYzAeFw0yNjEyMDYwMTIxMzZaFw0yNzEyMDYwMTIxMzZaMEYxCzAJ
+BgNVBAYTAkdCMRkwFwYDVQQKDBBQcml2YXRlcGFydHkgTHRkMRwwGgYDVQQDDBN3
+d3cucHJpdmF0ZXBhcnR5LmNjMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKC
+AQEA0MsvSHGU6vN0tiwRhw338JOnpLRtNATyRZFCq6Y6Plc+YgQV/EmxU3ep53ff
+FBlD3W2xtRhoygTTnOVDvKYtMgfgMjlUml+Ui1hkwf3ngDCNXb+TdoxNJKNs7+B6
+M1zI8TLBzJuiHKAlbE7gTVi68/5PbMwuvu2AaGx6hQ+7HjxTWBrzzAkrdLCiv2pZ
+lSnvwDGJbssAY7j4U9HLRYgTrTVktBWIRxvMyvVUovTdMGgxJVy2KhZhgN81GSzv
+5EwB8LUKAJCLq4JzZ7y5efWN3kGgVoatS9nb6596OLgo3cVja9YU3b9RQq3+CJ7B
+qQAWwN1XOGZAaISp4t5BKmNAAwIDAQABo4GaMIGXMB0GA1UdDgQWBBTz3Ag1/7L1
+821kDpdlsiF3BZ1BXDAfBgNVHSMEGDAWgBTz3Ag1/7L1821kDpdlsiF3BZ1BXDAP
+BgNVHRMBAf8EBTADAQH/MEQGA1UdEQQ9MDuCE3d3dy5wcml2YXRlcGFydHkuY2OC
+D3ByaXZhdGVwYXJ0eS5jY4ITYXBpLnByaXZhdGVwYXJ0eS5jYzANBgkqhkiG9w0B
+AQsFAAOCAQEAXA3pUSFaHdTZYYSbYdsAXj7GgS833CUALWwBcVnh5/pEM0Xe0+s8
+gGUE3EFueE6MzZ8ZXGECqStW2QCT/v0qu7Dlt+H2WenlpP0Ltq/zWRu9KqZi2oam
+vQw3cTL12NpFUNmCivUofrSK3qP6g68zRPs2ZNE79m3CO7bD1YWPA8gZBoHBgg5D
+9yuwqbSz7OCoDcYxvgR6dIKO7ZzZZB7O+psqVA+XXdwnAgyy7GU8cq/LhjTlbQeY
+6ZLohgZE7xVrGXUuW2brURhNiEjBqZ6yuRdhN7e8jWj1jS92jmNWMKQFl5ahRXL7
+xnufqFQ6rv8ePvipYyiu8olXiAW0ejXaOQ==
+-----END CERTIFICATE-----`;
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+const dn = (o) => Object.entries(o).map(([k, v]) => `${k}=${esc(v)}`).join(", ") || "—";
+
+function render() {
+  const pem = $("pem").value.trim();
+  const result = $("result"), ph = $("placeholder");
+  if (!pem) { result.hidden = true; ph.hidden = false; return; }
+  let c;
+  try { c = parseCertificate(pem); }
+  catch (err) {
+    ph.hidden = true; result.hidden = false;
+    result.innerHTML = `<p class="err">Could not parse that certificate: ${esc(err.message)}</p>
+      <p class="note">It needs to be a PEM <code>-----BEGIN CERTIFICATE-----</code> block (or its base64 DER).</p>`;
+    return;
+  }
+  const days = daysRemaining(c.notAfter);
+  const status = classify(days);
+  const word = { ok: "Valid", warning: "Expiring soon", critical: "Expiring", expired: "Expired" }[status];
+  ph.hidden = true; result.hidden = false;
+  result.innerHTML = `
+    <div style="text-align:center;margin:4px 0 16px">
+      <div class="big ${status}">${days < 0 ? "Expired" : days + " days"}</div>
+      <span class="badge ${status}">${word}</span>
+    </div>
+    <div class="field"><span class="k">Subject</span><span class="v">${dn(c.subject)}</span></div>
+    <div class="field"><span class="k">Issuer</span><span class="v">${dn(c.issuer)}</span></div>
+    <div class="field"><span class="k">Serial</span><span class="v">${esc(c.serialNumber)}</span></div>
+    <div class="field"><span class="k">Not before</span><span class="v">${c.notBefore.toISOString().slice(0, 10)}</span></div>
+    <div class="field"><span class="k">Not after</span><span class="v">${c.notAfter.toISOString().slice(0, 10)}</span></div>
+    <div class="field"><span class="k">SANs (${c.san.length})</span><span class="v san">${c.san.map((s) => `<span>${esc(s)}</span>`).join("") || "—"}</span></div>`;
+}
+
+$("read").addEventListener("click", render);
+$("sample").addEventListener("click", () => { $("pem").value = SAMPLE; render(); });
+$("pem").addEventListener("keydown", (e) => { if ((e.metaKey || e.ctrlKey) && e.key === "Enter") render(); });
+</script>
+</body>
+</html>

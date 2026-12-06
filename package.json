@@ -1,0 +1,21 @@
+{
+  "name": "certwatch",
+  "version": "1.0.0",
+  "description": "Watch TLS certificates and domain registrations for expiry. A from-scratch X.509 parser, zero dependencies.",
+  "type": "module",
+  "bin": { "certwatch": "bin/certwatch.js" },
+  "exports": {
+    ".": "./lib/index.js",
+    "./x509": "./lib/x509.js",
+    "./status": "./lib/status.js"
+  },
+  "files": ["lib", "bin"],
+  "scripts": {
+    "test": "node --test"
+  },
+  "keywords": ["tls", "ssl", "certificate", "x509", "expiry", "monitoring", "rdap", "msp", "cron", "ci"],
+  "license": "MIT",
+  "engines": { "node": ">=20" },
+  "repository": { "type": "git", "url": "https://github.com/velutinous/certwatch.git" },
+  "homepage": "https://velutinous.github.io/certwatch/demo/"
+}

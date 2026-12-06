@@ -1,0 +1,46 @@
+name: certwatch
+description: Fail a workflow when a TLS certificate or domain registration is close to expiry.
+branding:
+  icon: shield
+  color: purple
+inputs:
+  hosts:
+    description: Space- or newline-separated hosts to check (e.g. "example.com www.example.org").
+    required: true
+  warning:
+    description: Warn threshold in days.
+    required: false
+    default: "30"
+  critical:
+    description: Critical threshold in days (non-zero exit at or below this).
+    required: false
+    default: "7"
+  domains:
+    description: Also check domain registration expiry via RDAP ("true"/"false").
+    required: false
+    default: "false"
+  fail-on-critical:
+    description: Fail the job when any target is critical or expired ("true"/"false").
+    required: false
+    default: "true"
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        CW_HOSTS: ${{ inputs.hosts }}
+        CW_WARNING: ${{ inputs.warning }}
+        CW_CRITICAL: ${{ inputs.critical }}
+        CW_DOMAINS: ${{ inputs.domains }}
+        CW_FAIL: ${{ inputs.fail-on-critical }}
+      run: |
+        args=(--warning "$CW_WARNING" --critical "$CW_CRITICAL")
+        [ "$CW_DOMAINS" = "true" ] && args+=(--domains)
+        # shellcheck disable=SC2086
+        read -ra HOSTS <<< "$CW_HOSTS"
+        set +e
+        node "$GITHUB_ACTION_PATH/bin/certwatch.js" "${args[@]}" "${HOSTS[@]}"
+        code=$?
+        set -e
+        if [ "$CW_FAIL" != "true" ]; then exit 0; fi
+        exit $code
